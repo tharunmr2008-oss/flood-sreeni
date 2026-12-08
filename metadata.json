@@ -1,0 +1,8 @@
+{
+  "name": "AI-Assisted Urban Flood Management & Emergency Response Platform",
+  "description": "Prototype urban flood risk analysis and emergency response dashboard powered by Gemini AI with local demo record storage.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
