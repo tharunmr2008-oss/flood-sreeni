@@ -82,6 +82,35 @@ export function RiskAnalysisResultCard({
 
         {!isAnalyzing && !error && record && (
           <div className="space-y-5">
+            {record.analysisSource === "prototype-rules" ? (
+              <div
+                role="status"
+                className="rounded-xl border border-amber-400/35 bg-amber-950/45 p-3.5 text-xs text-amber-100 flex items-start gap-2.5"
+              >
+                <AlertCircle
+                  className="h-4 w-4 text-amber-300 shrink-0 mt-0.5"
+                  aria-hidden="true"
+                />
+                <div>
+                  <p className="font-semibold text-amber-200">
+                    Prototype Rule-Based Fallback (Not a Gemini AI Prediction)
+                  </p>
+                  <p className="mt-0.5 text-amber-100/85 leading-relaxed">
+                    {record.fallbackNotice ??
+                      "Gemini AI is currently unavailable. Showing a prototype rule-based estimate for your submitted values."}
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <div className="rounded-xl border border-cyan-400/25 bg-cyan-950/30 px-3.5 py-2 text-xs text-cyan-200 flex items-center justify-between gap-2">
+                <span className="font-medium">
+                  Analyzed with Gemini AI
+                  {record.modelUsed ? ` (${record.modelUsed})` : ""}
+                </span>
+                <span className="text-cyan-300/80">Prototype Output</span>
+              </div>
+            )}
+
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 rounded-xl border border-cyan-400/15 bg-slate-950/55 p-3.5">
               <div>
                 <p className="text-xs text-slate-400">Location</p>
@@ -155,7 +184,7 @@ export function RiskAnalysisResultCard({
           {!error && record
             ? record.analysisSource === "gemini-ai"
               ? ` Analyzed using Gemini AI${record.modelUsed ? ` (${record.modelUsed})` : ""}.`
-              : ` ${record.fallbackNotice ?? "Prototype rule-based analysis used."}`
+              : " Estimated via prototype rule-based fallback (not Gemini AI)."
             : ""}
         </p>
       </div>

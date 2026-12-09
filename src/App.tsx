@@ -14,6 +14,7 @@ import {
   saveDemoRecords,
 } from "./services/floodStorage";
 import { geocodeLocationSafely } from "./services/geocodeClient";
+import { computePrototypeRuleEstimate } from "./shared/floodAnalysisShared";
 import { CustomCursor } from "./components/CustomCursor";
 import { FloodBackdrop } from "./components/FloodBackdrop";
 import { LandingPage } from "./components/LandingPage";
@@ -56,16 +57,26 @@ export default function App() {
 
   useEffect(() => {
     let active = true;
-    fetch("/api/health")
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: HealthStatus | null) => {
-        if (active && data) {
-          setHealth(data);
+    const loadHealth = async () => {
+      for (const endpoint of ["/.netlify/functions/health", "/api/health"]) {
+        try {
+          const res = await fetch(endpoint, {
+            headers: { Accept: "application/json" },
+          });
+          if (!res.ok) continue;
+          const raw = await res.text();
+          if (raw.trimStart().startsWith("<")) continue;
+          const data = JSON.parse(raw) as HealthStatus;
+          if (active && data && typeof data.ok === "boolean") {
+            setHealth(data);
+            return;
+          }
+        } catch {
+          // Try next endpoint
         }
-      })
-      .catch(() => {
-        // Ignore background health fetch errors
-      });
+      }
+    };
+    void loadHealth();
     return () => {
       active = false;
     };
@@ -122,6 +133,101 @@ export default function App() {
     setLastGeocodeError(null);
   };
 
+  const requestFloodAnalysis = async (input: {
+    location: string;
+    rainfall: number;
+    waterLevel: number;
+    weatherCondition: WeatherCondition;
+    timestamp: string;
+  }): Promise<
+    | { ok: true; data: AnalyzeFloodApiResponse }
+    | { ok: false; validationError: string }
+  > => {
+    const endpoints = ["/.netlify/functions/analyzeFlood", "/api/analyze-flood"];
+    let lastConnectionIssue =
+      "Could not reach the Gemini flood analysis function.";
+
+    for (const endpoint of endpoints) {
+      try {
+        const response = await fetch(endpoint, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
+          body: JSON.stringify({
+            location: input.location,
+            rainfall: input.rainfall,
+            waterLevel: input.waterLevel,
+            weatherCondition: input.weatherCondition,
+            timestamp: input.timestamp,
+          }),
+        });
+
+        const contentType = (
+          response.headers.get("content-type") ?? ""
+        ).toLowerCase();
+        const rawText = await response.text();
+        const trimmed = rawText.trimStart();
+
+        if (trimmed.startsWith("<") || contentType.includes("text/html")) {
+          lastConnectionIssue = `Endpoint ${endpoint} returned HTML instead of JSON (HTTP ${response.status}).`;
+          continue;
+        }
+
+        if (!rawText) {
+          lastConnectionIssue = `Endpoint ${endpoint} returned an empty response (HTTP ${response.status}).`;
+          continue;
+        }
+
+        let parsed: AnalyzeFloodApiResponse | { error?: string };
+        try {
+          parsed = JSON.parse(rawText) as
+            | AnalyzeFloodApiResponse
+            | { error?: string };
+        } catch {
+          lastConnectionIssue = `Endpoint ${endpoint} returned invalid JSON (HTTP ${response.status}).`;
+          continue;
+        }
+
+        if (response.status === 400 && "error" in parsed && parsed.error) {
+          return { ok: false, validationError: parsed.error };
+        }
+
+        if (!response.ok || ("error" in parsed && parsed.error)) {
+          lastConnectionIssue =
+            "error" in parsed && parsed.error
+              ? parsed.error
+              : `Analysis service returned HTTP ${response.status}.`;
+          continue;
+        }
+
+        if (
+          "riskLevel" in parsed &&
+          "explanation" in parsed &&
+          Array.isArray(parsed.recommendations)
+        ) {
+          return { ok: true, data: parsed };
+        }
+
+        lastConnectionIssue = `Endpoint ${endpoint} returned an incomplete analysis payload.`;
+      } catch (err) {
+        lastConnectionIssue =
+          err instanceof Error && err.message
+            ? `Network error reaching ${endpoint} (${err.message}).`
+            : `Network error reaching ${endpoint}.`;
+      }
+    }
+
+    return {
+      ok: true,
+      data: computePrototypeRuleEstimate(
+        input,
+        `Gemini AI analysis endpoint is currently unavailable (${lastConnectionIssue}). Showing a clearly labelled prototype rule-based fallback estimate — not a Gemini AI prediction.`
+      ),
+    };
+  };
+
   const handleAnalyzeFlood = async (input: {
     location: string;
     rainfall: number;
@@ -135,40 +241,23 @@ export default function App() {
 
     try {
       const [analysisSettled, geocodeSettled] = await Promise.allSettled([
-        fetch("/api/analyze-flood", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(input),
-        }),
+        requestFloodAnalysis(input),
         geocodeLocationSafely(input.location),
       ]);
 
-      if (analysisSettled.status !== "fulfilled") {
-        setAnalysisError(
-          "Unable to reach the flood analysis server. Please check your connection and try again."
-        );
-        return;
-      }
+      const outcome =
+        analysisSettled.status === "fulfilled"
+          ? analysisSettled.value
+          : {
+              ok: true as const,
+              data: computePrototypeRuleEstimate(
+                input,
+                "Gemini AI analysis service could not be reached. Showing a clearly labelled prototype rule-based fallback estimate — not a Gemini AI prediction."
+              ),
+            };
 
-      const response = analysisSettled.value;
-      const rawAnalysisText = await response.text();
-      if (rawAnalysisText.trimStart().startsWith("<")) {
-        setAnalysisError(
-          "Flood analysis endpoint returned HTML instead of JSON. Please verify the server is running."
-        );
-        return;
-      }
-
-      const payload = JSON.parse(rawAnalysisText) as
-        | AnalyzeFloodApiResponse
-        | { error: string };
-
-      if (!response.ok || "error" in payload) {
-        const message =
-          "error" in payload && payload.error
-            ? payload.error
-            : "Failed to analyze flood risk. Please try again.";
-        setAnalysisError(message);
+      if (!outcome.ok) {
+        setAnalysisError(outcome.validationError);
         return;
       }
 
@@ -184,7 +273,7 @@ export default function App() {
         );
       }
 
-      const analysisResult = payload;
+      const analysisResult = outcome.data;
 
       const newRecord: FloodRecord = {
         id:
@@ -213,10 +302,6 @@ export default function App() {
 
       setRecords((prev) => [newRecord, ...prev]);
       setSelectedRecordId(newRecord.id);
-    } catch {
-      setAnalysisError(
-        "Unable to reach the flood analysis server. Please check your connection and try again."
-      );
     } finally {
       setIsAnalyzing(false);
     }
