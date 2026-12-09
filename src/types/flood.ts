@@ -74,3 +74,8 @@ export interface HealthStatus {
   databaseConnected: boolean;
   storageMode: "local-demo";
 }
+
+export interface AuthUser {
+  id: string;
+  username: string;
+}

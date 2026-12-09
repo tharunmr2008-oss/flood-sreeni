@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import { Menu } from "lucide-react";
+import { CheckCircle2, Loader2, Menu, X } from "lucide-react";
 import {
   AnalyzeFloodApiResponse,
+  AuthUser,
   FloodRecord,
   GeocodedLocationResult,
   HealthStatus,
@@ -15,8 +16,10 @@ import {
 } from "./services/floodStorage";
 import { geocodeLocationSafely } from "./services/geocodeClient";
 import { computePrototypeRuleEstimate } from "./shared/floodAnalysisShared";
+import { fetchAuthSession, logoutSession } from "./services/authClient";
 import { CustomCursor } from "./components/CustomCursor";
 import { FloodBackdrop } from "./components/FloodBackdrop";
+import { AuthPage } from "./components/AuthPage";
 import { LandingPage } from "./components/LandingPage";
 import { Sidebar } from "./components/Sidebar";
 import { FloodInputCard } from "./components/FloodInputCard";
@@ -41,7 +44,17 @@ const SECTION_TITLES: Record<NavSection, string> = {
 };
 
 export default function App() {
-  const [viewMode, setViewMode] = useState<"landing" | "dashboard">("landing");
+  const [authChecking, setAuthChecking] = useState(true);
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [authStorageAvailable, setAuthStorageAvailable] = useState(true);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
+  const [loginSuccessBanner, setLoginSuccessBanner] = useState<string | null>(
+    null
+  );
+
+  const [viewMode, setViewMode] = useState<"landing" | "dashboard">(
+    "dashboard"
+  );
   const [activeSection, setActiveSection] = useState<NavSection>("dashboard");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -54,6 +67,26 @@ export default function App() {
   const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [lastGeocodeError, setLastGeocodeError] = useState<string | null>(null);
   const [health, setHealth] = useState<HealthStatus | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const initSession = async () => {
+      const session = await fetchAuthSession();
+      if (!active) return;
+      setAuthStorageAvailable(session.storageAvailable);
+      if (session.authenticated && session.user) {
+        setAuthUser(session.user);
+        setViewMode("dashboard");
+      } else {
+        setAuthUser(null);
+      }
+      setAuthChecking(false);
+    };
+    void initSession();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -99,7 +132,29 @@ export default function App() {
     [records]
   );
 
+  const handleLoginSuccess = (user: AuthUser, message: string) => {
+    setAuthUser(user);
+    setAuthNotice(null);
+    setLoginSuccessBanner(message);
+    setActiveSection("dashboard");
+    setViewMode("dashboard");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const handleLogout = async () => {
+    await logoutSession();
+    setAuthUser(null);
+    setLoginSuccessBanner(null);
+    setMobileMenuOpen(false);
+    setAuthNotice("You have been logged out.");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
   const handleOpenDashboard = (section: NavSection = "dashboard") => {
+    if (!authUser) {
+      setAuthNotice("Please log in to access the flood management dashboard.");
+      return;
+    }
     setActiveSection(section);
     setViewMode("dashboard");
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -340,7 +395,24 @@ export default function App() {
     <>
       <CustomCursor />
 
-      {viewMode === "landing" ? (
+      {authChecking ? (
+        <div className="relative min-h-screen flex items-center justify-center text-slate-200 px-4">
+          <FloodBackdrop showWaves={false} showRain={false} />
+          <div className="relative z-10 glass-panel rounded-2xl px-6 py-5 flex items-center gap-3 text-sm">
+            <Loader2
+              className="h-4 w-4 text-cyan-300 animate-spin"
+              aria-hidden="true"
+            />
+            <span>Checking authentication session...</span>
+          </div>
+        </div>
+      ) : !authUser ? (
+        <AuthPage
+          onLoginSuccess={handleLoginSuccess}
+          storageAvailable={authStorageAvailable}
+          initialNotice={authNotice}
+        />
+      ) : viewMode === "landing" ? (
         <LandingPage
           onOpenDashboard={handleOpenDashboard}
           recordCount={records.length}
@@ -353,6 +425,10 @@ export default function App() {
             activeSection={activeSection}
             onSelectSection={setActiveSection}
             onBackToLanding={handleBackToLanding}
+            onLogout={() => {
+              void handleLogout();
+            }}
+            currentUser={authUser}
             mobileOpen={mobileMenuOpen}
             onCloseMobile={() => setMobileMenuOpen(false)}
             alertCount={elevatedAlertCount}
@@ -386,11 +462,36 @@ export default function App() {
               </div>
 
               <div className="hidden md:flex items-center gap-4 shrink-0 text-xs text-slate-400">
+                <span>Operator: {authUser.username}</span>
+                <span>·</span>
                 <span>Prototype Estimates Only</span>
               </div>
             </header>
 
             <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1200px] w-full mx-auto">
+              {loginSuccessBanner && (
+                <div
+                  role="status"
+                  className="mb-5 rounded-xl border border-emerald-400/35 bg-emerald-950/50 backdrop-blur-md px-4 py-3 text-sm text-emerald-100 flex items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <CheckCircle2
+                      className="h-4 w-4 text-emerald-300 shrink-0"
+                      aria-hidden="true"
+                    />
+                    <span>{loginSuccessBanner}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setLoginSuccessBanner(null)}
+                    aria-label="Dismiss login message"
+                    className="rounded-lg p-1 text-emerald-200 hover:bg-emerald-900/50"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              )}
+
               {activeSection === "dashboard" && (
                 <div className="space-y-6 animate-fade-up">
                   <section
