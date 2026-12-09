@@ -145,7 +145,7 @@ export function Sidebar({
             />
             <div className="min-w-0">
               <p className="text-[11px] text-slate-400 leading-none">
-                Signed in as
+                Demo operator
               </p>
               <p className="text-xs font-semibold text-white truncate mt-1">
                 {currentUser.username}

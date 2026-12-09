@@ -1,0 +1,3 @@
+/api/analyze-flood /.netlify/functions/analyzeFlood 200
+/api/health /.netlify/functions/health 200
+/* /index.html 200

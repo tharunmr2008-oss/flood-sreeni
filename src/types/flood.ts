@@ -71,7 +71,6 @@ export interface HealthStatus {
   ok: boolean;
   geminiConfigured: boolean;
   maptilerConfigured: boolean;
-  databaseConnected: boolean;
   storageMode: "local-demo";
 }
 

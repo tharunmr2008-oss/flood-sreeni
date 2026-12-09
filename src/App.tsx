@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { CheckCircle2, Loader2, Menu, X } from "lucide-react";
+import { CheckCircle2, Menu, X } from "lucide-react";
 import {
   AnalyzeFloodApiResponse,
   AuthUser,
@@ -16,7 +16,6 @@ import {
 } from "./services/floodStorage";
 import { geocodeLocationSafely } from "./services/geocodeClient";
 import { computePrototypeRuleEstimate } from "./shared/floodAnalysisShared";
-import { fetchAuthSession, logoutSession } from "./services/authClient";
 import { CustomCursor } from "./components/CustomCursor";
 import { FloodBackdrop } from "./components/FloodBackdrop";
 import { AuthPage } from "./components/AuthPage";
@@ -44,9 +43,7 @@ const SECTION_TITLES: Record<NavSection, string> = {
 };
 
 export default function App() {
-  const [authChecking, setAuthChecking] = useState(true);
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
-  const [authStorageAvailable, setAuthStorageAvailable] = useState(true);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [loginSuccessBanner, setLoginSuccessBanner] = useState<string | null>(
     null
@@ -67,26 +64,6 @@ export default function App() {
   const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [lastGeocodeError, setLastGeocodeError] = useState<string | null>(null);
   const [health, setHealth] = useState<HealthStatus | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    const initSession = async () => {
-      const session = await fetchAuthSession();
-      if (!active) return;
-      setAuthStorageAvailable(session.storageAvailable);
-      if (session.authenticated && session.user) {
-        setAuthUser(session.user);
-        setViewMode("dashboard");
-      } else {
-        setAuthUser(null);
-      }
-      setAuthChecking(false);
-    };
-    void initSession();
-    return () => {
-      active = false;
-    };
-  }, []);
 
   useEffect(() => {
     let active = true;
@@ -132,27 +109,26 @@ export default function App() {
     [records]
   );
 
-  const handleLoginSuccess = (user: AuthUser, message: string) => {
+  const handleLoginSuccess = (user: AuthUser) => {
     setAuthUser(user);
     setAuthNotice(null);
-    setLoginSuccessBanner(message);
+    setLoginSuccessBanner(`Demo session active for ${user.username}.`);
     setActiveSection("dashboard");
     setViewMode("dashboard");
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  const handleLogout = async () => {
-    await logoutSession();
+  const handleLogout = () => {
     setAuthUser(null);
     setLoginSuccessBanner(null);
     setMobileMenuOpen(false);
-    setAuthNotice("You have been logged out.");
+    setAuthNotice("Returned to Demo Login.");
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   const handleOpenDashboard = (section: NavSection = "dashboard") => {
     if (!authUser) {
-      setAuthNotice("Please log in to access the flood management dashboard.");
+      setAuthNotice("Enter a username and password to open the demo dashboard.");
       return;
     }
     setActiveSection(section);
@@ -395,21 +371,9 @@ export default function App() {
     <>
       <CustomCursor />
 
-      {authChecking ? (
-        <div className="relative min-h-screen flex items-center justify-center text-slate-200 px-4">
-          <FloodBackdrop showWaves={false} showRain={false} />
-          <div className="relative z-10 glass-panel rounded-2xl px-6 py-5 flex items-center gap-3 text-sm">
-            <Loader2
-              className="h-4 w-4 text-cyan-300 animate-spin"
-              aria-hidden="true"
-            />
-            <span>Checking authentication session...</span>
-          </div>
-        </div>
-      ) : !authUser ? (
+      {!authUser ? (
         <AuthPage
           onLoginSuccess={handleLoginSuccess}
-          storageAvailable={authStorageAvailable}
           initialNotice={authNotice}
         />
       ) : viewMode === "landing" ? (
@@ -425,9 +389,7 @@ export default function App() {
             activeSection={activeSection}
             onSelectSection={setActiveSection}
             onBackToLanding={handleBackToLanding}
-            onLogout={() => {
-              void handleLogout();
-            }}
+            onLogout={handleLogout}
             currentUser={authUser}
             mobileOpen={mobileMenuOpen}
             onCloseMobile={() => setMobileMenuOpen(false)}

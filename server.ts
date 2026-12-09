@@ -10,18 +10,6 @@ import {
   validateFloodInput,
 } from "./src/shared/floodAnalysisShared";
 import { AnalyzeFloodApiResponse } from "./src/types/flood";
-import {
-  SESSION_COOKIE_NAME,
-  authenticateUserAccount,
-  buildClearSessionCookieHeader,
-  buildSessionCookieHeader,
-  createSessionToken,
-  isAuthStorageAvailable,
-  parseCookieHeader,
-  registerUserAccount,
-  revokeSessionToken,
-  verifySessionToken,
-} from "./server/authStore";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -501,7 +489,6 @@ async function startServer() {
       ok: true,
       geminiConfigured,
       maptilerConfigured,
-      databaseConnected: false,
       storageMode: "local-demo",
     });
   };
@@ -600,137 +587,6 @@ async function startServer() {
 
   app.post("/api/analyze-flood", handleAnalyzeFlood);
   app.post("/.netlify/functions/analyzeFlood", handleAnalyzeFlood);
-
-  const isHttpsRequest = (req: Request): boolean => {
-    const xfProto = req.headers["x-forwarded-proto"];
-    if (typeof xfProto === "string") {
-      return xfProto.split(",")[0].trim().toLowerCase() === "https";
-    }
-    return req.secure;
-  };
-
-  const hasTrustedOriginOrHeader = (req: Request): boolean => {
-    if (req.headers["x-requested-with"] === "XMLHttpRequest") return true;
-    const authHeader = req.headers.authorization;
-    if (typeof authHeader === "string" && authHeader.startsWith("Bearer ")) {
-      return true;
-    }
-    const origin = req.headers.origin;
-    const host = (req.headers["x-forwarded-host"] || req.headers.host) as
-      | string
-      | undefined;
-    if (origin && host) {
-      try {
-        return new URL(origin).host === host;
-      } catch {
-        return false;
-      }
-    }
-    return !origin;
-  };
-
-  const extractSessionToken = (req: Request): string | undefined => {
-    const authHeader = req.headers.authorization;
-    if (typeof authHeader === "string" && authHeader.startsWith("Bearer ")) {
-      const token = authHeader.slice(7).trim();
-      if (token) return token;
-    }
-    const cookies = parseCookieHeader(req.headers.cookie);
-    return cookies[SESSION_COOKIE_NAME];
-  };
-
-  app.get("/api/auth/session", (req, res) => {
-    res.setHeader("Cache-Control", "no-store");
-    const storageAvailable = isAuthStorageAvailable();
-    const token = extractSessionToken(req);
-    const session = verifySessionToken(token);
-    if (!session) {
-      res.json({
-        authenticated: false,
-        user: null,
-        storageAvailable,
-      });
-      return;
-    }
-    res.json({
-      authenticated: true,
-      user: { id: session.uid, username: session.sub },
-      expiresAt: new Date(session.exp * 1000).toISOString(),
-      storageAvailable,
-    });
-  });
-
-  app.post("/api/auth/register", async (req, res) => {
-    res.setHeader("Cache-Control", "no-store");
-    if (!hasTrustedOriginOrHeader(req)) {
-      res.status(403).json({ error: "Forbidden request origin." });
-      return;
-    }
-    const body = (req.body ?? {}) as {
-      username?: unknown;
-      password?: unknown;
-      confirmPassword?: unknown;
-    };
-    const outcome = await registerUserAccount(
-      body.username,
-      body.password,
-      body.confirmPassword
-    );
-    if (!outcome.ok) {
-      res.status(outcome.status).json({ error: outcome.error });
-      return;
-    }
-    res.status(201).json({
-      ok: true,
-      user: outcome.user,
-      message: "Account created successfully. You can now log in.",
-    });
-  });
-
-  app.post("/api/auth/login", async (req, res) => {
-    res.setHeader("Cache-Control", "no-store");
-    if (!hasTrustedOriginOrHeader(req)) {
-      res.status(403).json({ error: "Forbidden request origin." });
-      return;
-    }
-    const body = (req.body ?? {}) as {
-      username?: unknown;
-      password?: unknown;
-    };
-    const outcome = await authenticateUserAccount(body.username, body.password);
-    if (!outcome.ok) {
-      res.status(outcome.status).json({ error: outcome.error });
-      return;
-    }
-
-    const { token, expiresAt } = createSessionToken(outcome.user);
-    res.setHeader(
-      "Set-Cookie",
-      buildSessionCookieHeader(token, isHttpsRequest(req))
-    );
-    res.json({
-      ok: true,
-      user: outcome.user,
-      token,
-      expiresAt,
-      message: `Login successful. Welcome, ${outcome.user.username}!`,
-    });
-  });
-
-  app.post("/api/auth/logout", (req, res) => {
-    res.setHeader("Cache-Control", "no-store");
-    if (!hasTrustedOriginOrHeader(req)) {
-      res.status(403).json({ error: "Forbidden request origin." });
-      return;
-    }
-    const token = extractSessionToken(req);
-    revokeSessionToken(token);
-    res.setHeader(
-      "Set-Cookie",
-      buildClearSessionCookieHeader(isHttpsRequest(req))
-    );
-    res.json({ ok: true, message: "You have been logged out." });
-  });
 
   if (process.env.NODE_ENV !== "production") {
     const { createServer: createViteServer } = await import("vite");

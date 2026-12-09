@@ -36,7 +36,6 @@ export async function handler(): Promise<NetlifyResponse> {
       ok: true,
       geminiConfigured: hasConfiguredGeminiKey(),
       maptilerConfigured: hasConfiguredMaptilerKey(),
-      databaseConnected: false,
       storageMode: "local-demo",
     }),
   };
